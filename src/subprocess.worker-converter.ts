@@ -30,6 +30,7 @@ import {
   PagePreview,
   RenderOptions,
 } from './types.js';
+import type { ExtractionResult, ExtractionOptions } from './extractor/types.js';
 
 // Re-export types used by consumers
 export type { LOKDocumentType, OutputFormat, PagePreview, DocumentInfo, EditorSession, RenderOptions };
@@ -73,9 +74,9 @@ export class SubprocessConverter implements ILibreOfficeConverter {
   private isMemoryError(error: string | Error): boolean {
     const msg = error instanceof Error ? error.message : error;
     return msg.includes('memory access out of bounds') ||
-           msg.includes('unreachable') ||
-           msg.includes('table index is out of bounds') ||
-           msg.includes('null function');
+      msg.includes('unreachable') ||
+      msg.includes('table index is out of bounds') ||
+      msg.includes('null function');
   }
 
   private async spawnWorker(): Promise<void> {
@@ -146,7 +147,7 @@ export class SubprocessConverter implements ILibreOfficeConverter {
 
   private killWorker(): void {
     if (this.child) {
-      try { this.child.kill('SIGKILL'); } catch {}
+      try { this.child.kill('SIGKILL'); } catch { }
       this.child = null;
     }
     this.initialized = false;
@@ -467,6 +468,32 @@ export class SubprocessConverter implements ILibreOfficeConverter {
     }) as Promise<string[]>;
   }
 
+  /**
+   * Extract structured text blocks from a document with positions and font metadata.
+   * Returns Textract-like block data with IDs, bounding boxes, and font info.
+   */
+  async extractStructuredText(
+    input: Uint8Array | ArrayBuffer | Buffer,
+    inputFormat: string,
+    options: ExtractionOptions = {}
+  ): Promise<ExtractionResult> {
+    if (!this.initialized || !this.child) {
+      throw new ConversionError(
+        ConversionErrorCode.WASM_NOT_INITIALIZED,
+        'Converter not initialized. Call initialize() first.'
+      );
+    }
+
+    const inputData = this.normalizeInput(input);
+    // Don't send wasmModule over IPC — the worker handles it internally
+    const { wasmModule: _wm, ...serializableOptions } = options;
+    return this.send('extractStructuredText', {
+      inputData: Array.from(inputData),
+      inputFormat,
+      options: serializableOptions,
+    }, 600000) as Promise<ExtractionResult>; // 10 min for full-doc extraction
+  }
+
   // ============================================
   // Editor Operations
   // ============================================
@@ -534,16 +561,16 @@ export class SubprocessConverter implements ILibreOfficeConverter {
   async destroy(): Promise<void> {
     if (this.child) {
       // Send destroy message (child will exit after cleanup)
-      try { 
-        await this.send('destroy'); 
+      try {
+        await this.send('destroy');
       } catch {
         // Child may have already exited, that's fine
       }
-      
+
       // Force kill if still running (child should have exited via process.exit)
       if (this.child) {
-        try { 
-          this.child.kill('SIGKILL'); 
+        try {
+          this.child.kill('SIGKILL');
         } catch {
           // Already dead, that's fine
         }

@@ -9,7 +9,7 @@
 
 import { WorkerConverter } from '@matbee/libreoffice-converter';
 import { readFileSync } from 'fs';
-import { basename } from 'path';
+import { basename, extname } from 'path';
 
 async function main() {
   const inputFile = process.argv[2];
@@ -32,13 +32,16 @@ async function main() {
 
     const inputBuffer = readFileSync(inputFile);
     const inputFilename = basename(inputFile);
+    const inputFormat = extname(inputFilename).slice(1).toLowerCase() || 'docx';
 
     console.log(`\nInspecting: ${inputFilename}\n`);
     console.log('='.repeat(50));
 
+    const options = { inputFormat };
+
     // Get document info
     console.log('\n--- Document Info ---');
-    const info = await converter.getDocumentInfo(inputBuffer, inputFilename);
+    const info = await converter.getDocumentInfo(inputBuffer, options);
     console.log(`Type: ${info.type}`);
     console.log(`Page Count: ${info.pageCount}`);
     if (info.width && info.height) {
@@ -47,12 +50,12 @@ async function main() {
 
     // Get page count
     console.log('\n--- Page Count ---');
-    const pageCount = await converter.getPageCount(inputBuffer, inputFilename);
+    const pageCount = await converter.getPageCount(inputBuffer, options);
     console.log(`Total pages: ${pageCount}`);
 
     // Get page names (for spreadsheets: sheet names, presentations: slide names)
     console.log('\n--- Page/Sheet Names ---');
-    const pageNames = await converter.getPageNames(inputBuffer, inputFilename);
+    const pageNames = await converter.getPageNames(inputBuffer, inputFormat);
     if (pageNames.length > 0) {
       pageNames.forEach((name, index) => {
         console.log(`  ${index + 1}. ${name}`);
@@ -63,8 +66,8 @@ async function main() {
 
     // Get document text (first 500 characters)
     console.log('\n--- Document Text Preview ---');
-    const text = await converter.getDocumentText(inputBuffer, inputFilename);
-    if (text.length > 0) {
+    const text = await converter.getDocumentText(inputBuffer, inputFormat);
+    if (text?.length > 0) {
       const preview = text.substring(0, 500);
       console.log(preview);
       if (text.length > 500) {

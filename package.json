@@ -75,7 +75,9 @@
     "lint": "eslint src --ext .ts,.tsx",
     "lint:fix": "eslint src --ext .ts,.tsx --fix",
     "typecheck": "tsc --noEmit",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "inspect:pdf": "node scripts/inspect-pdf.mjs",
+    "extract:pdf": "node scripts/extract-pdf-text.mjs"
   },
   "keywords": [
     "libreoffice",

@@ -975,6 +975,17 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
       }
 
       try {
+        const docType = this.lokBindings.documentGetDocumentType(docPtr);
+        if (docType === 3) {
+          // LOK_DOCTYPE_DRAW (PDF) — getAllText returns nothing; use extractor
+          const { extractStructuredText } = await import('./extractor/text-extractor.js');
+          const result = extractStructuredText(this.lokBindings, docPtr, { pages: [0], gridStep: 500 });
+          const text = result.allBlocks
+            .filter(b => b.type === 'LINE' && b.text)
+            .map(b => b.text)
+            .join('\n');
+          return text.length > 0 ? text : null;
+        }
         return this.lokBindings.getAllText(docPtr);
       } finally {
         this.lokBindings.documentDestroy(docPtr);

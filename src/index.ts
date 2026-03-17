@@ -355,3 +355,44 @@ export type {
   AllToolName,
   ToolParameters,
 } from './editor/index.js';
+
+// ============================================
+// Structured Text Extraction API
+// ============================================
+
+export {
+  // Extraction functions
+  extractStructuredText,
+  extractFromDrawDocument,
+  extractFromWriterDocument,
+  extractFromCalcDocument,
+  extractFromImpressDocument,
+  getBlocksById,
+  getBlocksByPage,
+  // Geometry helpers
+  parseRectString,
+  normalizeBoundingBox,
+  createBlockGeometry,
+  generateBlockId,
+  parseFontFromStateChanges,
+  // Highlight rendering
+  renderHighlightedPage,
+  renderHighlightedPages,
+  parseColor,
+  paintRect,
+  paintRectBorder,
+} from './extractor/index.js';
+
+export type {
+  TextBlock,
+  FontInfo,
+  NormalizedBoundingBox,
+  TwipsBoundingBox,
+  Point as ExtractorPoint,
+  BlockGeometry,
+  PageExtraction,
+  ExtractionResult,
+  ExtractionOptions,
+  HighlightOptions,
+  HighlightedPage,
+} from './extractor/index.js';

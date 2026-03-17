@@ -1,4 +1,66 @@
 import { defineConfig } from 'tsup';
+import type { Plugin } from 'esbuild';
+
+/**
+ * esbuild plugin that stubs Node.js built-in modules for browser/IIFE builds.
+ * Returns empty exports so the bundler doesn't error on unresolvable imports.
+ */
+function stubNodeBuiltins(): Plugin {
+  const NODE_BUILTINS = new Set([
+    'zlib', 'child_process', 'fs', 'fs/promises', 'path', 'os', 'crypto',
+    'http', 'https', 'net', 'tls', 'stream', 'util', 'events', 'buffer',
+    'url', 'worker_threads', 'module', 'assert', 'querystring',
+  ]);
+
+  return {
+    name: 'stub-node-builtins',
+    setup(build) {
+      // Match Node.js built-in modules
+      build.onResolve({ filter: /.*/ }, (args) => {
+        if (NODE_BUILTINS.has(args.path) || args.path.startsWith('node:')) {
+          return { path: args.path, namespace: 'stub-node-builtins' };
+        }
+        return undefined;
+      });
+
+      // Return empty module for each stubbed import
+      build.onLoad({ filter: /.*/, namespace: 'stub-node-builtins' }, () => {
+        return {
+          contents: 'module.exports = {};',
+          loader: 'js',
+        };
+      });
+    },
+  };
+}
+
+/**
+ * esbuild plugin that stubs native/optional npm packages for browser builds (e.g. sharp, detect-libc).
+ */
+function stubNativePackages(): Plugin {
+  const NATIVE_PACKAGES = new Set([
+    'sharp', 'detect-libc',
+  ]);
+
+  return {
+    name: 'stub-native-packages',
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        if (NATIVE_PACKAGES.has(args.path)) {
+          return { path: args.path, namespace: 'stub-native-packages' };
+        }
+        return undefined;
+      });
+
+      build.onLoad({ filter: /.*/, namespace: 'stub-native-packages' }, () => {
+        return {
+          contents: 'module.exports = {};',
+          loader: 'js',
+        };
+      });
+    },
+  };
+}
 
 export default defineConfig([
   // Node.js build (main entry points)
@@ -55,6 +117,7 @@ export default defineConfig([
     treeshake: true,
     minify: true,
     outDir: 'dist',
+    external: ['zlib', 'child_process', 'fs', 'path', 'os', 'crypto', 'http', 'https', 'net', 'tls', 'stream', 'util', 'events', 'buffer', 'url', 'worker_threads', 'module', 'detect-libc', 'sharp'],
     // Define Node.js globals as undefined for browser
     define: {
       'process.versions': 'undefined',
@@ -89,6 +152,10 @@ export default defineConfig([
     treeshake: true,
     minify: true,
     outDir: 'dist',
+    // IIFE format doesn't support `external` — esbuild can't leave imports
+    // unresolved with no module system. Use plugins to stub Node builtins
+    // and native packages instead.
+    esbuildPlugins: [stubNodeBuiltins(), stubNativePackages()],
     define: {
       'process.versions': 'undefined',
     },

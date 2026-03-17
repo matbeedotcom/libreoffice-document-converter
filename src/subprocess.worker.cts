@@ -91,6 +91,8 @@ import { createEditor, OfficeEditor } from './editor/index.js';
 import type { ConversionOptions, InputFormatOptions, WasmLoaderModule } from './types.js';
 import { buildLoadOptions } from './types.js';
 import type { OperationResult } from './editor/types.js';
+import { extractStructuredText } from './extractor/text-extractor.js';
+import type { ExtractionResult, ExtractionOptions } from './extractor/types.js';
 
 // Import the WASM loader - path is relative to dist/ after build
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -166,6 +168,12 @@ interface EditorOperationPayload {
 
 interface CloseDocumentPayload {
   sessionId: string;
+}
+
+interface ExtractStructuredTextPayload {
+  inputData: number[];
+  inputFormat: string;
+  options?: ExtractionOptions;
 }
 
 interface WorkerMessage {
@@ -340,6 +348,57 @@ async function handleGetDocumentText(payload: DocumentPayload): Promise<string |
     inputFormat: payload.inputFormat,
     outputFormat: 'pdf',
   } as ConversionOptions);
+}
+
+/**
+ * Handle extractStructuredText request
+ */
+async function handleExtractStructuredText(payload: ExtractStructuredTextPayload): Promise<ExtractionResult> {
+  if (!converter?.isReady()) {
+    throw new Error('Worker not initialized');
+  }
+
+  const lokBindings = converter.getLokBindings();
+  const module = converter.getModule();
+
+  if (!lokBindings || !module) {
+    throw new Error('LOK bindings not available');
+  }
+
+  const inputData = new Uint8Array(payload.inputData);
+  const inputFormat = payload.inputFormat || 'pdf';
+  const filePath = `/tmp/extract_${Date.now()}.${inputFormat}`;
+
+  try {
+    module.FS.mkdir('/tmp');
+  } catch { /* exists */ }
+
+  module.FS.writeFile(filePath, inputData);
+
+  const loadOptions = buildLoadOptions(inputFormat);
+  let docPtr: number;
+  if (loadOptions) {
+    docPtr = lokBindings.documentLoadWithOptions(filePath, loadOptions);
+  } else {
+    docPtr = lokBindings.documentLoad(filePath);
+  }
+
+  if (docPtr === 0) {
+    const error = lokBindings.getError();
+    module.FS.unlink(filePath);
+    throw new Error(`Failed to load document: ${String(error)}`);
+  }
+
+  try {
+    const extractionOptions: ExtractionOptions = {
+      ...payload.options,
+      wasmModule: module as any,
+    };
+    return extractStructuredText(lokBindings, docPtr, extractionOptions);
+  } finally {
+    lokBindings.documentDestroy(docPtr);
+    try { module.FS.unlink(filePath); } catch { /* ignore */ }
+  }
 }
 
 /**
@@ -602,6 +661,10 @@ process.on('message', async (msg: WorkerMessage) => {
 
       case 'getPageNames':
         result = await handleGetPageNames(msg.payload as DocumentPayload);
+        break;
+
+      case 'extractStructuredText':
+        result = await handleExtractStructuredText(msg.payload as ExtractStructuredTextPayload);
         break;
 
       case 'openDocument':

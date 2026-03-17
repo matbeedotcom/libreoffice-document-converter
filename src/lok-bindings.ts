@@ -1708,7 +1708,6 @@ export class LOKBindings {
   clearCallbackQueue(): void {
     if (this.useShims && this.module._lok_clearCallbackQueue) {
       this.module._lok_clearCallbackQueue();
-      this.log('clearCallbackQueue: queue cleared');
     }
   }
 
@@ -1722,15 +1721,8 @@ export class LOKBindings {
    */
   flushCallbacks(docPtr: number): void {
     if (docPtr === 0) throw new Error('Invalid document pointer');
-
-    const hasShim = !!this.module._lok_flushCallbacks;
-    this.log(`flushCallbacks: useShims=${this.useShims}, _lok_flushCallbacks exists=${hasShim}`);
-
     if (this.useShims && this.module._lok_flushCallbacks) {
       this.module._lok_flushCallbacks(docPtr);
-      this.log('flushCallbacks: callbacks flushed');
-    } else {
-      this.log('flushCallbacks: shim not available');
     }
   }
 

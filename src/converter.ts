@@ -88,10 +88,10 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
   private isCorruptionError(error: Error | string): boolean {
     const msg = error instanceof Error ? error.message : error;
     return msg.includes('memory access out of bounds') ||
-           msg.includes('ComponentContext is not avail') ||
-           msg.includes('unreachable') ||
-           msg.includes('table index is out of bounds') ||
-           msg.includes('null function');
+      msg.includes('ComponentContext is not avail') ||
+      msg.includes('unreachable') ||
+      msg.includes('table index is out of bounds') ||
+      msg.includes('null function');
   }
 
   /**
@@ -155,9 +155,9 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
         error instanceof ConversionError
           ? error
           : new ConversionError(
-              ConversionErrorCode.WASM_NOT_INITIALIZED,
-              `Failed to initialize with module: ${String(error)}`
-            );
+            ConversionErrorCode.WASM_NOT_INITIALIZED,
+            `Failed to initialize with module: ${String(error)}`
+          );
       this.options.onError?.(convError);
       throw convError;
     } finally {
@@ -186,12 +186,12 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
     try {
       // Load WASM module (progress 0-45% handled by loader)
       this.module = await this.loadModule();
-      
+
       this.emitProgress('initializing', 50, 'Setting up virtual filesystem...');
 
       // Create directories in virtual filesystem
       this.setupFileSystem();
-      
+
       this.emitProgress('initializing', 60, 'Initializing LibreOfficeKit...');
 
       // Initialize LibreOfficeKit
@@ -208,9 +208,9 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
         error instanceof ConversionError
           ? error
           : new ConversionError(
-              ConversionErrorCode.WASM_NOT_INITIALIZED,
-              `Failed to initialize WASM module: ${String(error)}`
-            );
+            ConversionErrorCode.WASM_NOT_INITIALIZED,
+            `Failed to initialize WASM module: ${String(error)}`
+          );
       this.options.onError?.(convError);
       throw convError;
     } finally {
@@ -235,8 +235,8 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
         }
         return `${wasmPath}/${path}`;
       },
-      print: this.options.verbose ? console.log : () => {},
-      printErr: this.options.verbose ? console.error : () => {},
+      print: this.options.verbose ? console.log : () => { },
+      printErr: this.options.verbose ? console.error : () => { },
     };
 
     // Create a script element to load the module
@@ -536,10 +536,10 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
 
       // Determine the output format string for LOK
       const lokFormat = OUTPUT_FORMAT_TO_LOK[options.outputFormat];
-      
+
       // Get filter options for the format
       let filterOptions = FORMAT_FILTER_OPTIONS[options.outputFormat] || '';
-      
+
       // Add PDF-specific options if applicable
       if (options.outputFormat === 'pdf' && options.pdf) {
         const pdfOpts: string[] = [];
@@ -580,14 +580,14 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
       // Read the converted output file
       try {
         const outputData = this.module.FS.readFile(outputPath) as Uint8Array;
-        
+
         if (outputData.length === 0) {
           throw new ConversionError(
             ConversionErrorCode.CONVERSION_FAILED,
             'Conversion produced empty output'
           );
         }
-        
+
         return outputData;
       } catch (fsError) {
         throw new ConversionError(
@@ -1062,12 +1062,12 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
       try {
         const numParts = this.lokBindings.documentGetParts(docPtr);
         const names: string[] = [];
-        
+
         for (let i = 0; i < numParts; i++) {
           const name = this.lokBindings.getPartName(docPtr, i);
           names.push(name || `Page ${i + 1}`);
         }
-        
+
         return names;
       } finally {
         this.lokBindings.documentDestroy(docPtr);
@@ -1285,6 +1285,174 @@ export class LibreOfficeConverter implements ILibreOfficeConverter {
       }
       try {
         fs.rmdir('/tmp/uno');
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  // ============================================
+  // Structured Text Extraction Methods
+  // ============================================
+
+  /**
+   * Extract structured text blocks from a document with positions and font metadata.
+   * Returns Textract-like data with block IDs, bounding boxes, and font info.
+   *
+   * @param input Document data
+   * @param options Options with inputFormat
+   * @param extractionOptions Extraction settings (pages, extractWords, etc.)
+   * @returns ExtractionResult with text blocks, positions, and font metadata
+   *
+   * @example
+   * ```typescript
+   * const result = await converter.extractStructuredText(pdfBuffer, {
+   *   inputFormat: 'pdf',
+   * });
+   * console.log(result.pages[0].blocks); // TextBlock[] with IDs, positions, fonts
+   * ```
+   */
+  async extractStructuredText(
+    input: Uint8Array | ArrayBuffer | Buffer,
+    options: InputFormatOptions,
+    extractionOptions?: import('./extractor/types.js').ExtractionOptions
+  ): Promise<import('./extractor/types.js').ExtractionResult> {
+    if (!this.initialized || !this.module || !this.lokBindings) {
+      throw new ConversionError(
+        ConversionErrorCode.WASM_NOT_INITIALIZED,
+        'Converter not initialized'
+      );
+    }
+
+    const { extractStructuredText: extract } = await import('./extractor/text-extractor.js');
+
+    const data = this.normalizeInput(input);
+    const inputFormat = (options.inputFormat || 'pdf').toLowerCase();
+
+    const inputPath = `/tmp/extract/doc.${inputFormat}`;
+    const fs = this.module.FS;
+
+    try {
+      try {
+        fs.mkdir('/tmp/extract');
+      } catch {
+        // Directory might exist
+      }
+
+      fs.writeFile(inputPath, data);
+      const docPtr = this.lokBindings.documentLoad(inputPath);
+
+      if (docPtr === 0) {
+        throw new ConversionError(
+          ConversionErrorCode.LOAD_FAILED,
+          'Failed to load document for text extraction'
+        );
+      }
+
+      try {
+        return extract(this.lokBindings, docPtr, extractionOptions);
+      } finally {
+        this.lokBindings.documentDestroy(docPtr);
+      }
+    } finally {
+      try {
+        fs.unlink(inputPath);
+      } catch {
+        // Ignore
+      }
+      try {
+        fs.rmdir('/tmp/extract');
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  /**
+   * Render a document page with highlight overlays on specified text blocks.
+   *
+   * @param input Document data
+   * @param options Options with inputFormat
+   * @param pageIndex Page index to render (0-based)
+   * @param extractionResult Pre-computed extraction result (from extractStructuredText)
+   * @param blockIds Block IDs to highlight
+   * @param highlightOptions Highlight rendering options (color, DPI, format, etc.)
+   * @returns HighlightedPage with rendered image and metadata
+   *
+   * @example
+   * ```typescript
+   * const extraction = await converter.extractStructuredText(pdfBuffer, { inputFormat: 'pdf' });
+   * const highlighted = await converter.renderHighlightedPage(
+   *   pdfBuffer,
+   *   { inputFormat: 'pdf' },
+   *   0,
+   *   extraction,
+   *   ['page_0_line_0', 'page_0_line_2'],
+   *   { fillColor: 'rgba(255, 255, 0, 0.3)' }
+   * );
+   * fs.writeFileSync('highlighted.png', highlighted.encodedImage);
+   * ```
+   */
+  async renderHighlightedPage(
+    input: Uint8Array | ArrayBuffer | Buffer,
+    options: InputFormatOptions,
+    pageIndex: number,
+    extractionResult: import('./extractor/types.js').ExtractionResult,
+    blockIds: string[],
+    highlightOptions?: import('./extractor/types.js').HighlightOptions
+  ): Promise<import('./extractor/types.js').HighlightedPage> {
+    if (!this.initialized || !this.module || !this.lokBindings) {
+      throw new ConversionError(
+        ConversionErrorCode.WASM_NOT_INITIALIZED,
+        'Converter not initialized'
+      );
+    }
+
+    const { renderHighlightedPage: renderHL } = await import('./extractor/highlight-renderer.js');
+
+    const data = this.normalizeInput(input);
+    const inputFormat = (options.inputFormat || 'pdf').toLowerCase();
+
+    const inputPath = `/tmp/highlight/doc.${inputFormat}`;
+    const fs = this.module.FS;
+
+    try {
+      try {
+        fs.mkdir('/tmp/highlight');
+      } catch {
+        // Directory might exist
+      }
+
+      fs.writeFile(inputPath, data);
+      const docPtr = this.lokBindings.documentLoad(inputPath);
+
+      if (docPtr === 0) {
+        throw new ConversionError(
+          ConversionErrorCode.LOAD_FAILED,
+          'Failed to load document for highlight rendering'
+        );
+      }
+
+      try {
+        return await renderHL(
+          this.lokBindings,
+          docPtr,
+          pageIndex,
+          extractionResult,
+          blockIds,
+          highlightOptions
+        );
+      } finally {
+        this.lokBindings.documentDestroy(docPtr);
+      }
+    } finally {
+      try {
+        fs.unlink(inputPath);
+      } catch {
+        // Ignore
+      }
+      try {
+        fs.rmdir('/tmp/highlight');
       } catch {
         // Ignore
       }
